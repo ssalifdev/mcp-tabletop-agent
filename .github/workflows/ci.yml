@@ -1,0 +1,62 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: lint, types, tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - run: pip install -e ".[dev]"
+      - run: ruff check src tests scripts
+      - run: ruff format --check src tests scripts
+      - run: mypy
+      - run: pytest -q   # MuJoCo tests skip themselves here; see the mujoco job
+
+  eval-smoke:
+    name: eval smoke (scripted oracle, no API key)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - run: pip install -e .
+      - name: One task per category through the real harness, on both engines
+        run: >
+          tabletop-eval --only s01,m01,m06,a01,i01,f01,f04,u01,u05,p01
+          --engine custom --engine langgraph --min-pass 1.0 --out eval/reports
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: eval-smoke-report, path: eval/reports/}
+
+  mujoco:
+    name: MuJoCo backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - run: pip install -e ".[dev,mujoco]"
+      - uses: actions/cache@v4
+        with:
+          path: assets/franka_emika_panda
+          key: panda-${{ hashFiles('scripts/fetch_assets.py') }}
+      - run: test -f assets/franka_emika_panda/panda.xml || python scripts/fetch_assets.py
+      - run: pytest -q -m mujoco
+
+  docker:
+    name: docker images build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --target agent -t tabletop-agent .
+      - run: docker build --target sim -t tabletop-sim .

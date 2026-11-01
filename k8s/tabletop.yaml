@@ -1,0 +1,72 @@
+# Edge/cloud split on Kubernetes (illustrative).
+#   - sim runs on nodes labelled tabletop/tier=edge (next to the robot)
+#   - agent runs on nodes labelled tabletop/tier=cloud
+# Both are single-replica with Recreate: one robot must never have two drivers.
+#
+#   kubectl create namespace tabletop
+#   kubectl -n tabletop create secret generic tabletop-secrets \
+#       --from-literal=ANTHROPIC_API_KEY=... --from-literal=TABLETOP_APPROVAL_TOKEN=...
+#   kubectl -n tabletop apply -f k8s/tabletop.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: tabletop-sim, namespace: tabletop, labels: {app: tabletop-sim}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: tabletop-sim}}
+  template:
+    metadata: {labels: {app: tabletop-sim}}
+    spec:
+      nodeSelector: {tabletop/tier: edge}
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: sim
+          image: tabletop-sim:latest
+          ports: [{containerPort: 8765}]
+          env:
+            - {name: TABLETOP_ALLOWED_HOSTS, value: "tabletop-sim:*,tabletop-sim.tabletop.svc:*,localhost:*"}
+            - name: TABLETOP_APPROVAL_TOKEN
+              valueFrom: {secretKeyRef: {name: tabletop-secrets, key: TABLETOP_APPROVAL_TOKEN}}
+          readinessProbe: {tcpSocket: {port: 8765}, periodSeconds: 5}
+          resources: {requests: {cpu: "1", memory: 1Gi}, limits: {memory: 2Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: tabletop-sim, namespace: tabletop}
+spec:
+  selector: {app: tabletop-sim}
+  ports: [{port: 8765, targetPort: 8765}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: tabletop-agent, namespace: tabletop, labels: {app: tabletop-agent}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: tabletop-agent}}
+  template:
+    metadata: {labels: {app: tabletop-agent}}
+    spec:
+      nodeSelector: {tabletop/tier: cloud}
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: agent
+          image: tabletop-agent:latest
+          ports: [{containerPort: 8000}]
+          env:
+            - {name: TABLETOP_SKILLS_URL, value: "http://tabletop-sim:8765/mcp"}
+            - {name: TABLETOP_MODEL, value: claude-opus-5-5}
+            - name: ANTHROPIC_API_KEY
+              valueFrom: {secretKeyRef: {name: tabletop-secrets, key: ANTHROPIC_API_KEY}}
+            - name: TABLETOP_APPROVAL_TOKEN
+              valueFrom: {secretKeyRef: {name: tabletop-secrets, key: TABLETOP_APPROVAL_TOKEN}}
+          readinessProbe: {httpGet: {path: /health, port: 8000}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /health, port: 8000}, periodSeconds: 20}
+          resources: {requests: {cpu: 250m, memory: 256Mi}, limits: {memory: 1Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: tabletop-agent, namespace: tabletop}
+spec:
+  selector: {app: tabletop-agent}
+  ports: [{port: 80, targetPort: 8000}]

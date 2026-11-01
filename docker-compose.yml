@@ -1,0 +1,43 @@
+# Edge/cloud split on one machine:
+#   sim   - MuJoCo Panda + MCP skill server (the "edge" next to the robot)
+#   agent - FastAPI agent service calling Claude, driving the sim over MCP (the "cloud")
+#
+#   cp .env.example .env   # set ANTHROPIC_API_KEY and TABLETOP_APPROVAL_TOKEN
+#   docker compose up --build
+#   curl -X POST localhost:8000/runs -H 'content-type: application/json' \
+#        -d '{"instruction": "put the red cube in the white bowl", "approve": "deny"}'
+
+services:
+  sim:
+    build: {context: ., target: sim}
+    environment:
+      TABLETOP_APPROVAL_TOKEN: ${TABLETOP_APPROVAL_TOKEN:?set TABLETOP_APPROVAL_TOKEN in .env}
+      TABLETOP_ALLOWED_HOSTS: "sim:*,localhost:*,127.0.0.1:*"
+      TABLETOP_GRASP_FAIL_RATE: ${TABLETOP_GRASP_FAIL_RATE:-0}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8765), 2)"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  agent:
+    build: {context: ., target: agent}
+    depends_on:
+      sim: {condition: service_healthy}
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in .env}
+      TABLETOP_SKILLS_URL: http://sim:8765/mcp
+      TABLETOP_APPROVAL_TOKEN: ${TABLETOP_APPROVAL_TOKEN}
+      TABLETOP_API_TOKEN: ${TABLETOP_API_TOKEN:-}
+      TABLETOP_MODEL: ${TABLETOP_MODEL:-claude-opus-5-5}
+      TABLETOP_ENGINE: ${TABLETOP_ENGINE:-custom}
+      TABLETOP_STATE_DIR: /data/runs
+      TABLETOP_TRACE: /data/traces/agent.jsonl
+    ports:
+      - "8000:8000"
+    volumes:
+      - agent-data:/data
+    restart: unless-stopped
+
+volumes:
+  agent-data:
