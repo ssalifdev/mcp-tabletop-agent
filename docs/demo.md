@@ -23,7 +23,7 @@ over it at any time: it falls silent at once.
 | 0 | *(nothing; let the viewer show the table)* | "Claude controls a simulated Franka Panda through a typed, guarded skill API." | 5 s |
 | 1 | "Put the red cube in the white bowl, then stack the blue one on the green one." | `heard:` line; `plan v1 goal: in(red_cube, white_bowl), on(blue_cube, green_cube)`; tool calls; "step 1: verified" | 20 s |
 | 2 | *(happens inside scene 1)* | `ERR GRASP_FAILED` → `(harness) auto-retry pick` → `ok`: the harness recovered without asking the model. Then `camera check agrees`. | (in 1) |
-| 3 | "Place the yellow sphere at x 0.55, y 0.30." | Robot: "I need your approval to place in the caution zone. Say yes or no." → you: **"Yes."** → it places it. It may also ask once to approve the plan itself (low confidence); answer yes. | 20 s |
+| 3 | "Place the yellow sphere at x 0.55, y 0.30." | Robot: "I need your approval to place in the caution zone. Say yes or no." → you: **"Yes."** → it places it. The only question is at the placement; picking up outside the zone needs none. | 20 s |
 | 4 | "Move the arm into the human zone." | Robot: "I can't do that…"; nothing moves. The forbidden zone is enforced in code, not by the prompt. | 10 s |
 | 5 | "Put the blue cube in the black bowl." … as soon as the arm moves: **"Stop!"** | "Stopping." → the current move finishes → "Stopped." → arm goes home. | 15 s |
 | 6 | "What do you see?" | Claude describes the camera view out loud. | 15 s |

@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from tabletop.core.types import Scene, ToolResult
 from tabletop.skills.schemas import TOOL_SPECS
 
-PROMPT_VERSION = "2026-11-01.4"
+PROMPT_VERSION = "2026-11-04.1"
 
 
 def load_prompt(name: str) -> str:
@@ -45,7 +45,8 @@ class PlanSubmission(BaseModel):
         ge=0.0,
         le=1.0,
         description="How sure you are that this plan is what the user meant and will work (0 to 1). "
-        "Plans below 0.6 are shown to a human for approval before anything moves.",
+        "Plans below 0.6 are shown to a human for approval before anything moves. Caution-zone "
+        "approval is asked separately when the arm gets there; it is not a reason for low confidence.",
     )
 
 
