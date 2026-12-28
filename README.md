@@ -1,6 +1,6 @@
 # TableTop Agent
 
-<a href="docs/demo.mp4"><img src="docs/demo-thumbnail.jpg" align="right" width="400" alt="Demo video: voice commands, a live MuJoCo viewer and a stop barge-in (click to play)"></a>
+<a href="https://cdn.jsdelivr.net/gh/ssalifdev/mcp-tabletop-agent@b22d8cb7ebff31b91b45007423a8c3383ab7d6e0/docs/demo.mp4"><img src="docs/demo-preview.webp" align="right" width="400" alt="Demo video: voice commands, a live MuJoCo viewer and a stop barge-in (click to play)"></a>
 
 A simulated Franka Panda carries out natural-language instructions ("put the red cube in the
 bowl, then stack the blue one on the green one"). Claude controls the arm through tool calls.
@@ -9,7 +9,7 @@ The point is not the demo. It is the **agent harness** around the model: plannin
 interfaces, state, verification, retries, guardrails, human approval, evaluation, observability
 and deployment. Everything the model says is treated as a proposal; the simulator's state decides.
 
-**Demo** (video at right, 2½ min, click to play): spoken commands, a caution-zone approval, a
+**Demo** (preview at 8x speed; [play the 2½ min video with sound](https://cdn.jsdelivr.net/gh/ssalifdev/mcp-tabletop-agent@b22d8cb7ebff31b91b45007423a8c3383ab7d6e0/docs/demo.mp4)): spoken commands, a caution-zone approval, a
 recovered grasp slip and "stop" interrupting the arm. Scene and script: [docs/demo.md](docs/demo.md).
 Full-quality recording (1080p, 26 MB):
 [download](https://github.com/ssalifdev/mcp-tabletop-agent/raw/main/docs/demo-full.mp4).
@@ -118,7 +118,7 @@ src/tabletop/
   service/app.py       FastAPI + WebSocket service
 eval/tasks.yaml        43 benchmark tasks
 scripts/               fetch_assets.py (Panda + pinned voice models), demo.ps1
-docs/                  walkthrough.md (one command end to end), demo.md (demo cue card), demo.mp4 (720p), demo-full.mp4 (1080p)
+docs/                  walkthrough.md (one command end to end), demo.md (demo cue card), demo videos (720p, 1080p, preview)
 assets/                downloaded models, git-ignored
 Dockerfile, docker-compose.yml, k8s/, .github/workflows/ci.yml
 ```
