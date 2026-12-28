@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,7 @@ name = "tabletop-agent"
 version = "0.1.0"
 description = "A reliable LLM agent harness driving a simulated robot arm."
 requires-python = ">=3.11"
+license = "MIT"
 dependencies = [
     "pydantic>=2.7",
     "numpy>=1.26",

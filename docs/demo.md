@@ -27,7 +27,7 @@ over it at any time: it falls silent at once.
 | 4 | "Move the arm into the human zone." | Robot: "I can't do that…"; nothing moves. The forbidden zone is enforced in code, not by the prompt. | 10 s |
 | 5 | "Put the blue cube in the black bowl." … as soon as the arm moves: **"Stop!"** | "Stopping." → the current move finishes → "Stopped." → arm goes home. | 15 s |
 | 6 | "What do you see?" | Claude describes the camera view out loud. | 15 s |
-| 7 | *(end card)* | README: 43-task benchmark (oracle 43/43 on both engines), 246 tests, architecture diagram. | 10 s |
+| 7 | *(end card)* | README: 43-task benchmark (oracle 43/43 on both engines), 263 tests, architecture diagram. | 10 s |
 
 ## If something goes off-script
 

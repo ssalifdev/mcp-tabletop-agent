@@ -1,11 +1,18 @@
 # TableTop Agent
 
+<a href="docs/demo.mp4"><img src="docs/demo-thumbnail.jpg" align="right" width="400" alt="Demo video: voice commands, a live MuJoCo viewer and a stop barge-in (click to play)"></a>
+
 A simulated Franka Panda carries out natural-language instructions ("put the red cube in the
 bowl, then stack the blue one on the green one"). Claude controls the arm through tool calls.
 
 The point is not the demo. It is the **agent harness** around the model: planning, typed tool
 interfaces, state, verification, retries, guardrails, human approval, evaluation, observability
 and deployment. Everything the model says is treated as a proposal; the simulator's state decides.
+
+**Demo** (video at right, 2½ min, click to play): spoken commands, a caution-zone approval, a
+recovered grasp slip and "stop" interrupting the arm. Scene and script: [docs/demo.md](docs/demo.md).
+
+<br clear="right">
 
 ```
  you ──text──► Agent harness ─────────────────────────────────────────────┐
@@ -27,10 +34,15 @@ whole program: what gets loaded, which file runs, and what you see and hear at e
 ## Quick start
 
 ```bash
+git clone https://github.com/ssalifdev/mcp-tabletop-agent.git && cd mcp-tabletop-agent
 python -m venv .venv && .venv/Scripts/pip install -e ".[dev,mujoco]"   # .venv/bin on Linux/macOS
 python scripts/fetch_assets.py          # Panda model (~34 MB, not committed)
 cp .env.example .env                    # put your ANTHROPIC_API_KEY in it
 ```
+
+**The two-minute demo** (Windows, voice + live viewer + camera checks): `.\scripts\demo.ps1`, or
+`.\scripts\demo.ps1 -Typed` to rehearse without a microphone. The script, the scene and what to say
+are on the [demo cue card](docs/demo.md).
 
 | What | Command |
 |---|---|
@@ -47,8 +59,10 @@ cp .env.example .env                    # put your ANTHROPIC_API_KEY in it
 | Skill server for any MCP client | `tabletop-skills-mcp` (stdio) or `--http` |
 | Edge/cloud split in containers | `docker compose up --build` |
 
-In the interactive session, `scene` lists the table, `stop`/`home` send the arm home without a
-model call, and Ctrl+C stops the current instruction. Approval requests are asked on the terminal.
+In the interactive session, `scene` lists the table, `look` (or "what do you see") describes the
+camera view, `stop`/`home` send the arm home without a model call, `skip` drops a pending question,
+`quit` leaves, and Ctrl+C stops the current instruction. Approval requests are asked on the terminal
+(`--approve ask`, the default), or out loud in voice mode.
 
 **Voice** is fully local: [Qwen3-ASR-0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B) hears you and
 [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) answers (voice `af_heart`; pick another
@@ -61,23 +75,29 @@ python scripts/fetch_assets.py --only-models   # both models at pinned revisions
 tabletop-agent --list-mics                     # pick a device with --mic N; a headset avoids echo
 ```
 
-Model weights are never committed (GitHub rejects files over 100 MB); like the robot model, they are
-fetched at pinned revisions into the git-ignored `assets/models/` (or copy an existing download
-there). `TABLETOP_ASR_MODEL` / `TABLETOP_TTS_MODEL` override the location. Both models load at start
-(~25 s, one after the other) and fit on an 8 GB GPU together (Kokoro adds ~0.6 GB, ~0.15 s per sentence).
-Speech is cut into utterances by voice-activity detection; typing still works alongside.
-Saying "stop" while the arm works cancels the run (barge-in) and starting to speak silences the
-robot's reply. Approvals are asked out loud: say "yes" or "no" (silence means no). Each turn
-reports speech-to-text time, time to first arm motion and end-to-end latency. Recognition is
-biased towards the objects currently on the table (the model's `context` input), which fixed real
-mishearings such as "white bottle" → "white bowl" and "yellow fish" → "yellow sphere". Measured on
-an RTX 2060 SUPER: model load ~15 s, short commands ~0.2–0.7 s, a two-part instruction ~1.3 s.
+How voice works:
+
+- **Models** are fetched at pinned revisions into the git-ignored `assets/models/` and never
+  committed. `TABLETOP_ASR_MODEL` / `TABLETOP_TTS_MODEL` override the location. Both fit on an
+  8 GB GPU and load one after the other at start (~25 s), because loading them in parallel corrupts
+  Kokoro.
+- **Listening:** voice-activity detection cuts speech into utterances, and typing still works
+  alongside. Recognition is biased towards the objects on the table, which fixed mishearings such
+  as "white bottle" → "white bowl".
+- **Interrupting:** "stop" cancels the run between skill calls, and starting to speak silences the
+  robot. Approvals are asked out loud: answer "yes" or "no" (silence means no).
+- **Replies:** the robot says "Ready." at start, "Okay." when it has a plan and "Done." once the
+  goal is verified, and speaks questions, approvals and refusals.
+- **Speed** on an RTX 2060 SUPER: short commands take ~0.2–0.7 s to transcribe, a two-part
+  instruction ~1.3 s. Each turn reports transcription time, time to first motion and end-to-end
+  latency.
 
 ## Repository
 
 ```
 src/tabletop/
   core/types.py        Scene, objects, zones, ToolResult, ErrorCode (what the model sees)
+  core/png.py          dependency-free PNG encoder for camera frames
   sim/                 symbolic + MuJoCo backends, scenes, goal predicates
   skills/              typed skills with deterministic guardrails; approval ledger
   skills_mcp/          MCP server over the skills, and a remote client (edge/cloud)
@@ -88,11 +108,16 @@ src/tabletop/
     verifier.py        goals checked on the scene recovery.py  error-code policy table
     approval.py        human-in-the-loop          guardrails.py budgets, limits, cancel
     router.py          deterministic fast paths   state.py     serialisable run state
+    vision.py          Claude camera cross-check  llm.py       Claude client (+ scripted fake)
     prompts/           versioned prompts          cli.py       terminal + interactive mode
+  voice/               mic, VAD, Qwen3-ASR, Kokoro / Windows voice, hands-free session
   eval/                benchmark loader, oracle policy, runner + metrics, replay
   obs/tracing.py       OpenTelemetry spans (gen_ai.* conventions)
   service/app.py       FastAPI + WebSocket service
 eval/tasks.yaml        43 benchmark tasks
+scripts/               fetch_assets.py (Panda + pinned voice models), demo.ps1
+docs/                  walkthrough.md (one command end to end), demo.md (demo cue card), demo.mp4
+assets/                downloaded models, git-ignored
 Dockerfile, docker-compose.yml, k8s/, .github/workflows/ci.yml
 ```
 
@@ -128,9 +153,11 @@ calls (20 → 10) on the same task.
 **Safety is layered, and the model cannot unlock it.**
 1. The skill layer refuses anything outside the workspace or inside the `human_zone`, always.
 2. Entering the `caution_zone` needs a one-shot approval in a ledger only the harness can write
-   (over MCP: a token-protected tool the model is never given).
+   (over MCP: a token-protected tool the model is never given). It is asked once, at the call
+   that would enter the zone (usually the `place`), never up front.
 3. Low-confidence plans (planner's own estimate < 60%) need human approval; `--supervised` asks
-   for every plan.
+   for every plan. The planner is told that a caution-zone approval is not a reason for doubt:
+   it used to rate such plans 50%, so the user was asked twice for one move.
 4. With no human attached the answer is no (`DenyAll`), and unanswered requests time out to no.
 5. Budgets (model calls, tokens, wall time) and guardrails (invalid-call cap) end runaway runs;
    `cancel()` / `stop` sends the arm home without the model.
@@ -224,22 +251,24 @@ caution-zone move.
 
 ## Testing and CI
 
-~220 tests: skills and guardrails, both backends (with physics parity), predicates, the agent with a
-scripted model (planning, verification, recovery, approvals, budgets, crash/resume, cancel),
-engine equivalence, the benchmark and replay, tracing, the interactive CLI, the service (WebSocket
-approvals, stop, auth, crash isolation) and the remote MCP split over real HTTP. CI runs ruff, mypy
---strict, the tests, the MuJoCo tests (with cached assets), an oracle eval smoke on both engines,
-and both Docker builds.
+263 tests (84% line coverage): skills and guardrails, both backends (with physics parity),
+predicates, the agent with a scripted model (planning, verification, recovery, approvals, budgets,
+crash/resume, cancel), engine equivalence, the benchmark and replay, tracing, the interactive CLI,
+the service (WebSocket approvals, stop, auth, crash isolation), the remote MCP split over real HTTP,
+the voice session (barge-in, spoken approvals, echo filter, Kokoro playback and stop) and the camera
+check. Two more load the real speech models and run only when asked
+(`TABLETOP_ASR_TESTS=1`, `TABLETOP_TTS_TESTS=1`). The untested lines are mostly hardware: the
+microphone stream and the CLI's voice start-up.
 
-## Limitations and next steps
+```bash
+ruff check . && ruff format --check . && mypy src && pytest -q
+```
 
-- The live multi-model comparison has not been run yet (cost is the only blocker).
-- Docker images and the k8s manifest are written and linted but were not built on the development
-  machine (no Docker there); CI builds them. The two services were run as separate processes over
-  MCP HTTP instead.
-- Voice has no streaming transcription (Qwen's
-  streaming mode needs vLLM, which does not run on Windows), so each utterance is transcribed
-  after its pause; "stop" takes effect between skill calls, not mid-motion.
-- One simulated robot; the service keeps run history in memory (plus JSON on disk).
-- The service's optional bearer token is the only API auth; put it behind a proper gateway for
-  anything beyond a demo.
+CI runs ruff, mypy --strict, the tests, the MuJoCo tests (with cached assets), an oracle eval smoke
+on both engines, and both Docker builds. A security scan (`bandit`) finds nothing above low
+severity; `vulture` finds no dead code.
+
+## License
+
+[MIT](LICENSE). The Panda robot model and the Qwen3-ASR and Kokoro speech models are not included in
+this repository and have their own licenses.

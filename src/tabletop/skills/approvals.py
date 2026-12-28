@@ -31,6 +31,3 @@ class ApprovalLedger:
 
     def outstanding(self) -> dict[str, int]:
         return {f"{z}:{a}": n for (z, a), n in self._grants.items() if n > 0}
-
-    def revoke_all(self) -> None:
-        self._grants.clear()

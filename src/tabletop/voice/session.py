@@ -24,13 +24,13 @@ from difflib import SequenceMatcher
 from tabletop.agent.approval import ApprovalDecision, ApprovalRequest
 from tabletop.agent.loop import Agent
 from tabletop.agent.state import Event, RunState
-from tabletop.voice.asr import Transcriber, scene_context
+from tabletop.voice.asr import Transcriber, echoes_hint, scene_context
 from tabletop.voice.tts import Speaker
 from tabletop.voice.vad import Audio, Segmenter, VadConfig
 
-STOP_WORDS = frozenset(
-    {"stop", "halt", "freeze", "abort", "stop stop", "stop it", "stop now", "emergency stop"}
-)
+STOP_WORDS = frozenset({"stop", "halt", "freeze", "abort"})
+MAX_STOP_PHRASE_WORDS = 5  # "please stop the robot now" yes; a long instruction mentioning stop, no
+SHORT_UTTERANCE_MS = 250  # clips with less loud audio are coughs and clicks, unless they say stop/yes/no
 YES = frozenset(
     {"yes", "y", "yeah", "yep", "approve", "approved", "go ahead", "do it", "ok", "okay", "sure", "confirm"}
 )
@@ -42,6 +42,12 @@ _EOF = "\x00eof"
 def normalise(text: str) -> str:
     text = re.sub(r"[^\w\s']", " ", text.lower())
     return re.sub(r"\s+", " ", text).strip()
+
+
+def is_stop(norm: str) -> bool:
+    """A short phrase containing a stop word: "stop", "Stop! Stop!", "please stop", "robot, halt"."""
+    words = norm.split()
+    return 0 < len(words) <= MAX_STOP_PHRASE_WORDS and any(w in STOP_WORDS for w in words)
 
 
 def _first_sentence(text: str, limit: int = 160) -> str:
@@ -107,12 +113,18 @@ class VoiceSession:
         for frame in self.frames:
             for utt in seg.feed(frame):
                 t0 = self.clock()
+                hint = self._context()
                 try:
-                    text = self.transcriber.transcribe(utt.audio, context=self._context())
+                    text = self.transcriber.transcribe(utt.audio, context=hint)
                 except Exception as e:  # a bad transcription must not kill the listener
                     self.write(f"  (speech-to-text failed: {e})")
                     continue
-                self.handle(text, "voice", asr_s=self.clock() - t0, heard_at=utt.ended_at)
+                if echoes_hint(text, hint):
+                    self.write("  (ignored a sound: the speech model read back its hint text)")
+                    continue
+                self.handle(
+                    text, "voice", asr_s=self.clock() - t0, heard_at=utt.ended_at, voiced_ms=utt.voiced_ms
+                )
 
     def _keyboard(self) -> None:
         for line in sys.stdin:
@@ -140,14 +152,25 @@ class VoiceSession:
         )
 
     def handle(
-        self, text: str, source: str = "voice", asr_s: float | None = None, heard_at: float | None = None
+        self,
+        text: str,
+        source: str = "voice",
+        asr_s: float | None = None,
+        heard_at: float | None = None,
+        voiced_ms: float | None = None,
     ) -> None:
         text = text.strip()
         norm = normalise(text)
         if not norm:
             return
+        stop = is_stop(norm)
         if source == "voice":
-            if self._is_echo(norm):
+            # A stop is never taken for our own voice: "stop" resembles "Stopped." too closely.
+            if not stop and self._is_echo(norm):
+                return
+            short = voiced_ms is not None and voiced_ms < SHORT_UTTERANCE_MS
+            if short and not stop and not self.awaiting_approval.is_set():
+                self.write(f'  (ignored a short sound heard as "{text}")')
                 return
             self.write(
                 f'  (heard: "{text}"' + (f", {asr_s:.2f}s to transcribe)" if asr_s is not None else ")")
@@ -156,7 +179,7 @@ class VoiceSession:
             self.answers.put(norm)
             return
         if self.running.is_set():
-            if norm in STOP_WORDS and self.agent is not None:
+            if stop and self.agent is not None:
                 self.agent.cancel()
                 self.speaker.say("Stopping.")
             else:
@@ -269,4 +292,4 @@ class VoiceApprover:
             s.awaiting_approval.clear()
 
 
-__all__ = ["NO", "STOP_WORDS", "YES", "VoiceApprover", "VoiceSession", "normalise"]
+__all__ = ["NO", "STOP_WORDS", "YES", "VoiceApprover", "VoiceSession", "is_stop", "normalise"]

@@ -30,7 +30,10 @@ class VadConfig:
     start_frames: int = 3  # consecutive loud frames to start (90 ms)
     end_silence_ms: int = 700  # pause that ends an utterance
     preroll_ms: int = 300
-    min_speech_ms: int = 250  # shorter blips (clicks, coughs) are dropped
+    # Utterances with less loud audio than this are dropped. Kept low on purpose: a quick
+    # "Stop!" is only ~120 ms of loud sound (just the vowel), so a higher floor silently ate
+    # it. Short clips are reported with their `voiced_ms`; the session decides what to keep.
+    min_speech_ms: int = 90
     max_utterance_s: float = 12.0
     noise_adapt: float = 0.05  # how fast the noise floor follows the room
 
@@ -39,6 +42,7 @@ class VadConfig:
 class Utterance:
     audio: Audio
     ended_at: float  # time.monotonic() when the pause was detected
+    voiced_ms: float = 0.0  # loud audio in it (pre-roll and pauses excluded)
 
     @property
     def seconds(self) -> float:
@@ -96,8 +100,9 @@ class Segmenter:
         ended = self._silent_frames * FRAME_MS >= self.cfg.end_silence_ms
         if ended or n >= self.cfg.max_utterance_s * SAMPLE_RATE:
             audio = np.concatenate(self._speech).astype(np.float32)
-            if self._voiced * FRAME_MS >= self.cfg.min_speech_ms:
-                out.append(Utterance(audio=audio, ended_at=self.clock()))
+            voiced_ms = self._voiced * FRAME_MS
+            if voiced_ms >= self.cfg.min_speech_ms:
+                out.append(Utterance(audio=audio, ended_at=self.clock(), voiced_ms=voiced_ms))
             self.in_speech = False
             self._speech = []
             self._loud = 0

@@ -10,3 +10,4 @@ traces/
 assets/franka_emika_panda/
 runs/
 assets/models/
+.coverage

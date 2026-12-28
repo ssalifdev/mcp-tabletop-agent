@@ -25,8 +25,8 @@ from tabletop.agent.runtime import AgentConfig
 from tabletop.sim.predicates import evaluate
 from tabletop.sim.symbolic import SymbolicBackend
 from tabletop.skills import Skills
-from tabletop.voice.asr import DEFAULT_MODEL, FakeTranscriber
-from tabletop.voice.session import VoiceApprover, VoiceSession, normalise
+from tabletop.voice.asr import DEFAULT_MODEL, FakeTranscriber, echoes_hint, scene_context
+from tabletop.voice.session import VoiceApprover, VoiceSession, is_stop, normalise
 from tabletop.voice.tts import SilentSpeaker
 from tabletop.voice.vad import FRAME, SAMPLE_RATE, Segmenter, VadConfig
 from tests.test_agent import RED_IN_BOWL, do, plan
@@ -66,12 +66,16 @@ def test_one_utterance_with_preroll_and_trailing_pause() -> None:
     assert 0.8 + 0.2 <= lengths[0] <= 0.8 + 0.3 + 0.75  # speech + pre-roll + end pause
 
 
-def test_two_utterances_and_blips_are_ignored() -> None:
+def test_clicks_are_ignored_but_a_short_word_is_kept() -> None:
     audio = np.concatenate(
-        [noise(0.3), speech(0.6), noise(1.0), speech(0.12), noise(1.0), speech(0.5), noise(1.0)]
+        [noise(0.3), speech(0.6), noise(1.0), speech(0.03), noise(1.0), speech(0.12), noise(1.0)]
     )
-    lengths, _ = segment(audio)
-    assert len(lengths) == 2, "the 120 ms blip is not an utterance"
+    seg = Segmenter()
+    utts = [u for f in frames(audio) for u in seg.feed(f)]
+    assert len(utts) == 2, "a 30 ms click spans at most 2 frames and never starts an utterance"
+    # A quick "Stop!" is only ~120 ms of loud sound; it used to be dropped (minimum was 250 ms).
+    assert utts[1].voiced_ms == pytest.approx(120, abs=30)
+    assert utts[0].voiced_ms >= 500
 
 
 def test_long_speech_is_cut_at_the_maximum() -> None:
@@ -119,6 +123,81 @@ def test_routing_idle_busy_stop_and_approval() -> None:
     s.awaiting_approval.set()
     s.handle("Yes.", "voice")
     assert s.answers.get_nowait() == "yes" and agent.cancelled == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "stop"),
+    [
+        ("Stop!", True),
+        ("Stop! Stop.", True),
+        ("Please stop.", True),
+        ("Stop the robot.", True),
+        ("Robot, halt!", True),
+        ("Freeze", True),
+        ("Put the red cube in the bowl.", False),
+        ("Stop after you put the red cube in the white bowl.", False),  # an instruction, not a stop
+        ("Stopping", False),
+        ("", False),
+    ],
+)
+def test_is_stop(text: str, stop: bool) -> None:
+    assert is_stop(normalise(text)) is stop
+
+
+def test_a_quick_spoken_stop_cancels_a_running_instruction() -> None:
+    """Regression: a short "Stop!" (~120 ms of loud sound) was dropped before it was transcribed."""
+    audio = np.concatenate([noise(0.5), speech(0.12), noise(1.0)])
+    agent = FakeAgent()
+    s = VoiceSession(FakeTranscriber(["Stop!"]), SilentSpeaker(), frames(audio), write=lambda _: None)
+    s.attach(agent)  # type: ignore[arg-type]
+    s.running.set()
+    s.start(keyboard=False)
+    s._threads[0].join(timeout=5)
+    assert agent.cancelled == 1
+
+
+def test_stop_is_never_mistaken_for_our_own_voice() -> None:
+    s, speaker, _ = make_session()
+    agent = FakeAgent()
+    s.attach(agent)  # type: ignore[arg-type]
+    s.running.set()
+    speaker.say("Stopped.")  # "stop" vs "Stopped." scores 0.73, over the echo threshold
+    s.handle("Stop.", "voice")
+    assert agent.cancelled == 1
+
+
+def test_short_sounds_only_count_as_stop_or_an_approval_answer() -> None:
+    s, _, out = make_session()
+    agent = FakeAgent()
+    s.attach(agent)  # type: ignore[arg-type]
+
+    s.handle("Hmm.", "voice", voiced_ms=120)  # a cough or a click, transcribed
+    assert s.inbox.empty() and "ignored a short sound" in out[-1]
+    s.handle("Stop.", "voice", voiced_ms=120)  # idle: goes to the fast path (arm home)
+    assert s.inbox.get_nowait() == "Stop."
+
+    s.awaiting_approval.set()
+    s.handle("Yes.", "voice", voiced_ms=120)
+    assert s.answers.get_nowait() == "yes"
+
+    s.awaiting_approval.clear()
+    s.running.set()
+    s.handle("Stop!", "voice", voiced_ms=90)
+    assert agent.cancelled == 1
+
+
+def test_hint_text_read_back_by_the_speech_model_is_detected() -> None:
+    hint = scene_context(SymbolicBackend().observe())
+    leaked = (  # a real transcript from a demo run, which started a pointless model call
+        "Commands to a robot arm on a table. Objects: black bowl, blue cube, green cube, red cube, "
+        "white bowl, yellow sphere. Regions: left, center, right. Words: put, place, pick up, stack"
+    )
+    assert echoes_hint(leaked, hint)
+    assert echoes_hint(hint, hint)
+    assert not echoes_hint("Put the red cube in the white bowl, then stack blue on green.", hint)
+    assert not echoes_hint("Place the yellow sphere at x 0.55, y 0.30.", hint)
+    assert not echoes_hint("Stop.", hint), "short replies also appear in the hint"
+    assert not echoes_hint("go home stop yes no scene look", ""), "no hint, nothing to echo"
 
 
 def test_own_voice_is_not_taken_as_a_command() -> None:

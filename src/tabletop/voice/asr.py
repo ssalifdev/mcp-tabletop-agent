@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -42,6 +44,22 @@ def scene_context(scene: Scene) -> str:
         "Words: put, place, pick up, stack, move, on top of, into, bowl, cube, sphere, "
         "go home, stop, yes, no, scene, look, what do you see, quit."
     )
+
+
+def echoes_hint(text: str, hint: str, min_words: int = 6, overlap: float = 0.8) -> bool:
+    """True if a transcript is mostly the hint text read back (a known Qwen failure).
+
+    On noise or a very short sound Qwen sometimes returns its `context` instead of what
+    was said ("Commands to a robot arm on a table. Objects: ..."). Compared word by word,
+    in order; short transcripts are never flagged, since "stop" or "yes" also appear in
+    the hint.
+    """
+    words = re.findall(r"[\w']+", text.lower())
+    if len(words) < min_words or not hint:
+        return False
+    hint_words = re.findall(r"[\w']+", hint.lower())
+    matched = sum(b.size for b in SequenceMatcher(None, words, hint_words).get_matching_blocks())
+    return matched / len(words) >= overlap
 
 
 class QwenTranscriber:
