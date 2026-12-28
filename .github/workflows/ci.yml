@@ -51,7 +51,10 @@ jobs:
           path: assets/franka_emika_panda
           key: panda-${{ hashFiles('scripts/fetch_assets.py') }}
       - run: test -f assets/franka_emika_panda/panda.xml || python scripts/fetch_assets.py
+      - name: Install EGL for off-screen rendering (the runner has no display)
+        run: sudo apt-get update -q && sudo apt-get install -y -q libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri libopengl0
       - run: pytest -q -m mujoco
+        env: {MUJOCO_GL: egl}
 
   docker:
     name: docker images build

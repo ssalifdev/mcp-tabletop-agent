@@ -62,5 +62,6 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 module = [
     "mujoco", "mujoco.*", "qwen_asr", "qwen_asr.*", "kokoro", "kokoro.*", "sounddevice", "comtypes", "comtypes.*",
+    "torch", "torch.*",
 ]
 ignore_missing_imports = true
