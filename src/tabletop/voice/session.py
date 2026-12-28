@@ -244,8 +244,8 @@ class VoiceSession:
         turn = {
             "asr_s": self._turn.get("asr_s"),
             "first_action_s": self._turn.get("first_action_s"),
-            "agent_s": round(state.elapsed, 2),
-            "end_to_end_s": round(self.clock() - heard, 2),
+            "agent_s": state.elapsed,
+            "end_to_end_s": self.clock() - heard,
         }
         self.turns.append(turn)
         parts = [
